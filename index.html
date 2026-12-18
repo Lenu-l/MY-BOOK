@@ -1,0 +1,744 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+<title>随笔</title>
+<!-- PWA / iOS add-to-home-screen -->
+<link rel="manifest" href="manifest.json">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<link rel="icon" type="image/png" href="favicon.png">
+<meta name="theme-color" content="#F5F1E7">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="apple-mobile-web-app-title" content="随笔">
+<style>
+  *{margin:0;padding:0;box-sizing:border-box;-webkit-tap-highlight-color:transparent;}
+  :root{
+    --hand:"STXingkai","华文行楷","STKaiti","华文楷体","KaiTi","楷体",cursive;
+    --ui:-apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",sans-serif;
+  }
+  html,body{height:100%;}
+  body{background:#dcdad5;font-family:var(--ui);display:flex;justify-content:center;align-items:center;overflow:hidden;}
+
+  /* ====== theme palettes ====== */
+  .t-moon{--paper:#F2F3F1;--ink:#454745;--soft:#7E817D;--accent:#8A9A9B;--rule:#DADDD9;--inkc:#2E3B46;--inkc2:#48565F;--seal:#9A6B66;}
+  .t-oat {--paper:#F5F1E7;--ink:#4E4A40;--soft:#8E8878;--accent:#A99A7E;--rule:#E3DCCA;--inkc:#3A342B;--inkc2:#564C3C;--seal:#A5655C;}
+  .t-ink {--paper:#EDF1EF;--ink:#3E4A46;--soft:#7A8A85;--accent:#7D9891;--rule:#D4DCD8;--inkc:#2C3A35;--inkc2:#42534C;--seal:#96685F;}
+
+  /* ====== app shell ====== */
+  .app{
+    position:relative;width:420px;height:100dvh;max-height:900px;
+    background:var(--paper);display:flex;flex-direction:column;overflow:hidden;
+    box-shadow:0 20px 60px rgba(0,0,0,.18);
+  }
+  @media(max-width:460px){.app{width:100%;height:100dvh;max-height:none;box-shadow:none;}}
+
+  .topbar{
+    flex:0 0 auto;height:56px;padding:0 16px;display:flex;align-items:center;
+    justify-content:space-between;border-bottom:1px solid var(--rule);background:var(--paper);z-index:10;
+  }
+  .brand{font-family:var(--hand);font-size:18px;letter-spacing:.3em;color:var(--inkc);}
+  .top-actions{display:flex;gap:6px;}
+  .iconbtn{
+    width:36px;height:36px;border:none;background:transparent;border-radius:50%;
+    display:flex;align-items:center;justify-content:center;cursor:pointer;color:var(--soft);
+  }
+  .iconbtn:active{background:var(--rule);}
+  .iconbtn svg{width:20px;height:20px;stroke:currentColor;fill:none;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round;}
+
+  /* browse-mode switcher: two groups (genre + layout), wrap on narrow screens */
+  .layoutbar{flex:0 0 auto;display:flex;align-items:center;justify-content:center;
+    flex-wrap:wrap;column-gap:12px;row-gap:6px;padding:7px 10px;
+    border-bottom:1px solid var(--rule);background:var(--paper);z-index:9;}
+  .lb-group{display:flex;align-items:center;gap:7px;}
+  .lb-group + .lb-group{padding-left:12px;border-left:1px solid var(--rule);}
+  .layoutbar .lb-lab{font-size:10px;color:var(--soft);letter-spacing:.14em;white-space:nowrap;}
+  .lchip{padding:5px 13px;border:1px solid var(--rule);border-radius:16px;background:transparent;
+    font-family:var(--ui);font-size:12px;color:var(--soft);cursor:pointer;letter-spacing:.06em;transition:all .2s;white-space:nowrap;}
+  .lchip.on{border-color:var(--accent);color:var(--inkc);background:var(--paper);box-shadow:0 1px 6px rgba(0,0,0,.05);}
+  .lchip:disabled{opacity:.35;cursor:default;}
+
+  /* ====== book / flip ====== */
+  .book{flex:1;position:relative;perspective:1500px;perspective-origin:50% 45%;overflow:hidden;}
+  .page{
+    position:absolute;inset:0;background:var(--paper);overflow:hidden;
+    backface-visibility:hidden;display:flex;flex-direction:column;
+    padding:44px 30px 30px;
+  }
+  .page::before{content:"";position:absolute;inset:0;pointer-events:none;
+    box-shadow:inset 0 0 48px rgba(0,0,0,.018);}
+  .base-page{z-index:1;}
+  /* the turning sheet has two faces sharing one tilted left-edge hinge:
+     front = the written page, back = a pale sheet with faint ink bleeding through.
+     Both faces stay visible edge-on, so both directions show paper moving throughout. */
+  .flipper{position:absolute;inset:0;z-index:2;transform-style:preserve-3d;
+    transform-origin:0% 50%;will-change:transform;}
+  .flip-face{position:absolute;inset:0;}
+  .flip-front{backface-visibility:hidden;}
+  .flip-back{backface-visibility:hidden;transform-origin:0% 50%;
+    transform:rotate3d(-0.12,1,0,180deg);}
+  .flip-back > *{opacity:.07;transform:scaleX(-1);transform-origin:50% 50%;}
+
+  /* flexible sheet: during a turn the page is split into thin vertical strips.
+     Each strip bends by a slightly larger angle and is translated to continue from
+     the previous one, so the strips form one connected cylindrical arc — the top and
+     bottom edges curve instead of staying a rigid straight line. Only transforms
+     change per frame (GPU composited), so this stays smooth. */
+  .strips{position:absolute;inset:0;z-index:2;display:none;transform-style:preserve-3d;
+    transform-origin:0% 50%;will-change:transform;}
+  .strips.on{display:block;}
+  .strip-pos{position:absolute;top:0;left:0;height:100%;transform-origin:0% 50%;
+    transform-style:preserve-3d;will-change:transform;}
+  .strip-face{position:absolute;inset:0;overflow:hidden;backface-visibility:hidden;}
+  .strip-face .inner{position:absolute;top:0;height:100%;background:var(--paper);
+    padding:44px 30px 30px;display:flex;flex-direction:column;overflow:hidden;}
+  .strip-face.back{transform:rotateY(180deg);}
+  .strip-face.back .inner{opacity:.10;}
+
+  /* faint soft shadow — paper, not a thick card (GPU-friendly: opacity/transform only) */
+  .flip-shadow{position:absolute;inset:0;z-index:3;pointer-events:none;opacity:0;
+    background:linear-gradient(90deg,rgba(0,0,0,.11),rgba(0,0,0,.03) 42%,transparent 70%);
+    will-change:opacity,transform;}
+
+  .thread{position:absolute;left:14px;top:66px;bottom:66px;display:flex;flex-direction:column;justify-content:space-around;}
+  .thread i{display:block;width:5px;height:5px;border-radius:50%;background:var(--rule);border:1px solid var(--soft);opacity:.6;}
+
+  /* page head + foot */
+  .p-head{display:flex;justify-content:space-between;align-items:center;z-index:3;position:relative;}
+  .p-head .date{font-size:11px;color:var(--soft);letter-spacing:.1em;}
+  .seal{display:inline-flex;width:16px;height:16px;border:1.2px solid var(--seal);border-radius:2px;
+    align-items:center;justify-content:center;font-family:var(--hand);font-size:11px;color:var(--seal);opacity:.85;vertical-align:middle;margin-left:6px;}
+  .p-foot{position:absolute;left:30px;right:30px;bottom:22px;display:flex;justify-content:space-between;align-items:flex-end;z-index:5;}
+  .p-foot .sign{text-align:right;}
+  .p-foot .sign .date{font-family:var(--hand);font-size:14px;color:var(--inkc2);letter-spacing:.08em;}
+  .p-foot .sign .folio{margin-top:8px;font-size:10px;letter-spacing:.2em;color:var(--soft);}
+  .p-foot .sign .folio b{color:var(--accent);font-weight:normal;}
+  .p-foot .editlink{font-size:11px;color:var(--soft);letter-spacing:.06em;cursor:pointer;border:none;background:none;font-family:var(--ui);padding:4px 0;}
+  .p-foot .editlink:active{color:var(--inkc);}
+
+  /* layout: season watermark */
+  .seasonchar{position:absolute;right:28px;top:112px;font-family:"STSong","Songti SC","Noto Serif SC",SimSun,serif;
+    font-size:168px;line-height:1;color:var(--accent);opacity:.11;z-index:1;font-weight:400;}
+  .content{margin-top:126px;position:relative;z-index:4;flex:1;}
+  .content h2{font-family:var(--hand);font-size:30px;font-weight:normal;color:var(--inkc);letter-spacing:.1em;margin-bottom:20px;line-height:1.4;}
+  .content .body{font-family:var(--hand);font-size:16px;line-height:2.05;color:var(--inkc2);letter-spacing:.04em;white-space:pre-wrap;word-break:break-word;}
+
+  /* layout: ruled */
+  .redline{position:absolute;left:22px;top:58px;bottom:68px;width:1px;background:var(--accent);opacity:.55;}
+  .content.layout-ruled .body{line-height:38px;
+    background-image:repeating-linear-gradient(to bottom,transparent 0,transparent 37px,var(--rule) 37px,var(--rule) 38px);}
+  .dogear{position:absolute;right:0;bottom:0;width:22px;height:22px;z-index:4;
+    background:linear-gradient(135deg,transparent 49%,var(--rule) 50%,var(--paper) 53%);}
+  .content.layout-ruled{margin-top:88px;}
+  .content.layout-ruled h2{font-size:27px;margin-bottom:20px;}
+
+  /* genre: casual notes — lighter, everyday tone; no grand watermark / seal */
+  .kindtag{display:inline-block;font-family:var(--ui);font-size:10px;letter-spacing:.18em;
+    color:var(--soft);border:1px solid var(--rule);border-radius:3px;padding:2px 8px;vertical-align:middle;}
+  .content.kind-casual h2{font-size:26px;letter-spacing:.06em;}
+  .content.kind-casual .body{font-size:16px;line-height:2.3;letter-spacing:.02em;}
+  .content.kind-casual.layout-ruled .body{line-height:40px;
+    background-image:repeating-linear-gradient(to bottom,transparent 0,transparent 39px,var(--rule) 39px,var(--rule) 40px);}
+  .sign.kind-casual .date{font-family:var(--ui);font-size:12px;letter-spacing:.08em;color:var(--soft);}
+
+  /* blank page */
+  .blank .content{display:flex;flex-direction:column;align-items:center;justify-content:center;margin-top:0;cursor:pointer;}
+  .blank .bchar{font-family:var(--hand);font-size:76px;color:var(--accent);opacity:.35;line-height:1;margin-bottom:26px;}
+  .blank .btitle{font-family:var(--hand);font-size:20px;color:var(--soft);letter-spacing:.2em;}
+  .blank .bhint{font-size:11px;color:var(--soft);letter-spacing:.14em;margin-top:14px;opacity:.8;}
+  .blank .thread{opacity:.5;}
+
+  /* ====== bottom bar ====== */
+  .botbar{flex:0 0 auto;height:64px;border-top:1px solid var(--rule);background:var(--paper);
+    display:flex;align-items:center;justify-content:space-between;padding:0 16px;z-index:10;}
+  .nav{display:flex;align-items:center;gap:4px;}
+  .navbtn{width:40px;height:40px;border:1px solid var(--rule);background:transparent;border-radius:50%;
+    color:var(--soft);font-size:20px;cursor:pointer;display:flex;align-items:center;justify-content:center;}
+  .navbtn:active{background:var(--rule);}
+  .navbtn:disabled{opacity:.3;cursor:default;}
+  .pagelabel{font-size:12px;color:var(--soft);letter-spacing:.12em;min-width:74px;text-align:center;}
+  .writebtn{border:none;background:var(--inkc);color:var(--paper);border-radius:22px;height:38px;padding:0 18px;
+    font-family:var(--ui);font-size:13px;letter-spacing:.08em;cursor:pointer;}
+  .writebtn:active{opacity:.85;}
+
+  /* ====== overlay / editor ====== */
+  .overlay{position:absolute;inset:0;background:var(--paper);z-index:30;display:none;flex-direction:column;}
+  .overlay.show{display:flex;}
+  .ed-head{height:56px;display:flex;align-items:center;justify-content:space-between;padding:0 16px;border-bottom:1px solid var(--rule);}
+  .ed-head button{border:none;background:none;font-family:var(--ui);font-size:14px;color:var(--soft);cursor:pointer;padding:8px;}
+  .ed-head .save{color:var(--inkc);font-weight:500;}
+  .ed-title-input{font-family:var(--hand);font-size:24px;color:var(--inkc);border:none;background:transparent;
+    padding:20px 30px 6px;outline:none;width:100%;letter-spacing:.08em;}
+  .ed-body{flex:1;display:flex;flex-direction:column;padding:0 30px;overflow:hidden;}
+  .ed-text{flex:1;font-family:var(--hand);font-size:17px;line-height:2.1;color:var(--inkc2);
+    border:none;background:transparent;outline:none;resize:none;letter-spacing:.03em;padding-top:10px;}
+  .ed-opts{flex:0 0 auto;padding:14px 30px 22px;border-top:1px solid var(--rule);display:flex;flex-direction:column;gap:14px;}
+  .opt-row{display:flex;align-items:center;gap:10px;font-size:12px;color:var(--soft);}
+  .opt-row .lab{min-width:46px;letter-spacing:.1em;}
+  .chips{display:flex;gap:8px;flex-wrap:wrap;}
+  .chip{padding:6px 13px;border:1px solid var(--rule);border-radius:16px;background:transparent;
+    font-family:var(--ui);font-size:12px;color:var(--soft);cursor:pointer;}
+  .chip.on{border-color:var(--accent);color:var(--inkc);background:var(--paper);}
+  .chip.dotchip{display:flex;align-items:center;gap:6px;}
+  .chip.dotchip i{width:10px;height:10px;border-radius:50%;border:1px solid rgba(0,0,0,.1);}
+  .ed-del{color:var(--seal)!important;}
+
+  /* ====== search ====== */
+  .searchview{position:absolute;inset:0;background:var(--paper);z-index:40;display:none;flex-direction:column;}
+  .searchview.show{display:flex;}
+  .s-head{height:56px;display:flex;align-items:center;gap:8px;padding:0 12px;border-bottom:1px solid var(--rule);}
+  .s-input{flex:1;height:38px;border:1px solid var(--rule);border-radius:19px;background:transparent;
+    padding:0 16px;font-family:var(--ui);font-size:14px;color:var(--inkc);outline:none;}
+  .s-input:focus{border-color:var(--accent);}
+  .s-head button{border:none;background:none;color:var(--soft);font-family:var(--ui);font-size:14px;cursor:pointer;padding:8px;}
+  .s-meta{padding:14px 20px 6px;font-size:11px;color:var(--soft);letter-spacing:.1em;}
+  .s-list{flex:1;overflow-y:auto;padding:4px 20px 30px;}
+  .s-item{padding:14px 4px;border-bottom:1px solid var(--rule);cursor:pointer;}
+  .s-item:active{opacity:.6;}
+  .s-item .st{font-family:var(--hand);font-size:17px;color:var(--inkc);margin-bottom:5px;}
+  .s-item .sd{font-size:10px;color:var(--soft);letter-spacing:.1em;margin-bottom:7px;}
+  .s-item .sc{font-family:var(--hand);font-size:13px;color:var(--inkc2);line-height:1.7;
+    display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;}
+  .s-item mark{background:transparent;color:var(--seal);border-bottom:1px solid var(--seal);}
+  .s-empty{padding:50px 20px;text-align:center;color:var(--soft);font-size:13px;line-height:2;}
+
+  /* ====== menu ====== */
+  .menu{position:absolute;top:52px;right:12px;z-index:50;background:var(--paper);
+    border:1px solid var(--rule);border-radius:12px;padding:6px;min-width:150px;
+    box-shadow:0 8px 30px rgba(0,0,0,.12);display:none;}
+  .menu.show{display:block;}
+  .menu button{display:block;width:100%;text-align:left;border:none;background:none;padding:11px 14px;
+    font-family:var(--ui);font-size:13px;color:var(--inkc);cursor:pointer;border-radius:8px;}
+  .menu button:active{background:var(--rule);}
+  .menu .menu-label{font-size:11px;color:var(--soft);cursor:default;padding:6px 14px 2px;}
+  .menu .menu-label:active{background:none;}
+  .menu button[data-menutheme]{display:flex;align-items:center;gap:2px;}
+  .menu button[data-menutheme].on{color:var(--accent);}
+  .menu .menu-sep{border-top:1px solid var(--rule);margin-top:4px;padding-top:10px;border-radius:0 0 8px 8px;}
+  .toast{position:absolute;left:50%;bottom:80px;transform:translateX(-50%);background:var(--inkc);
+    color:var(--paper);padding:10px 18px;border-radius:20px;font-size:12px;letter-spacing:.06em;
+    z-index:60;opacity:0;transition:opacity .25s;pointer-events:none;}
+  .toast.show{opacity:1;}
+</style>
+</head>
+<body>
+<div class="app t-moon" id="app">
+
+  <div class="topbar">
+    <div class="brand">随笔</div>
+    <div class="top-actions">
+      <button class="iconbtn" id="searchBtn" title="搜索">
+        <svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg>
+      </button>
+      <button class="iconbtn" id="menuBtn" title="更多">
+        <svg viewBox="0 0 24 24"><circle cx="12" cy="5" r="1.2"/><circle cx="12" cy="12" r="1.2"/><circle cx="12" cy="19" r="1.2"/></svg>
+      </button>
+    </div>
+  </div>
+
+  <div class="layoutbar" id="layoutBar">
+    <div class="lb-group"><span class="lb-lab">文体</span>
+      <button class="lchip" data-kind="literary">文学随笔</button>
+      <button class="lchip" data-kind="casual">随手记</button>
+    </div>
+    <div class="lb-group"><span class="lb-lab">版式</span>
+      <button class="lchip" data-viewlayout="season">季节水印</button>
+      <button class="lchip" data-viewlayout="ruled">横线稿纸</button>
+    </div>
+  </div>
+
+  <div class="book" id="book">
+    <div class="page base-page" id="basePage"></div>
+    <div class="flipper" id="flipper">
+      <div class="flip-face page flip-front" id="flipFront"></div>
+      <div class="flip-face page flip-back" id="flipBack"></div>
+    </div>
+    <div class="strips" id="strips"></div>
+    <div class="flip-shadow" id="flipShadow"></div>
+  </div>
+
+  <div class="botbar">
+    <div class="nav">
+      <button class="navbtn" id="prevBtn">‹</button>
+      <span class="pagelabel" id="pageLabel">01 / 01</span>
+      <button class="navbtn" id="nextBtn">›</button>
+    </div>
+    <button class="writebtn" id="writeBtn">写随笔</button>
+  </div>
+
+  <!-- editor -->
+  <div class="overlay" id="editor">
+    <div class="ed-head">
+      <button id="edCancel">取消</button>
+      <button class="save" id="edSave">保存</button>
+    </div>
+    <input class="ed-title-input" id="edTitle" placeholder="标题" maxlength="40">
+    <div class="ed-body">
+      <textarea class="ed-text" id="edText" placeholder="写点什么……"></textarea>
+    </div>
+    <div class="ed-opts">
+      <div class="opt-row"><span class="lab">日期</span><input type="date" id="edDate" style="font-family:var(--ui);font-size:12px;color:var(--inkc);border:1px solid var(--rule);background:transparent;border-radius:8px;padding:5px 8px;outline:none;"></div>
+      <div class="opt-row"><span class="lab">文体</span><div class="chips" id="edKind">
+        <button class="chip" data-kindopt="literary">文学随笔</button>
+        <button class="chip" data-kindopt="casual">随手记</button>
+      </div></div>
+      <div class="opt-row"><span class="lab">版式</span><div class="chips" id="edLayout">
+        <button class="chip" data-layout="season">季节水印</button>
+        <button class="chip" data-layout="ruled">横线稿纸</button>
+      </div></div>
+      <div class="opt-row"><span class="lab">纸色</span><div class="chips" id="edTheme">
+        <button class="chip dotchip" data-theme="moon"><i style="background:#EFF0EE"></i>月白</button>
+        <button class="chip dotchip" data-theme="oat"><i style="background:#EFE9DA"></i>燕麦</button>
+        <button class="chip dotchip" data-theme="ink"><i style="background:#E7EDEA"></i>墨青</button>
+      </div></div>
+      <div class="opt-row" id="edDelRow" style="display:none"><span class="lab"></span><button class="chip ed-del" id="edDel">删除这篇</button></div>
+    </div>
+  </div>
+
+  <!-- search -->
+  <div class="searchview" id="searchView">
+    <div class="s-head">
+      <input class="s-input" id="sInput" placeholder="搜索标题或正文">
+      <button id="sClose">取消</button>
+    </div>
+    <div class="s-meta" id="sMeta"></div>
+    <div class="s-list" id="sList"></div>
+  </div>
+
+  <div class="menu" id="menu">
+    <button class="menu-label">纸色</button>
+    <button data-menutheme="moon">◯ 月白</button>
+    <button data-menutheme="oat">◯ 燕麦</button>
+    <button data-menutheme="ink">◯ 墨青</button>
+    <button class="menu-sep" id="mExport">导出备份</button>
+    <button id="mImport">导入备份</button>
+    <button id="mClear">清空全部</button>
+  </div>
+  <input type="file" id="importFile" accept="application/json" style="display:none">
+  <div class="toast" id="toast"></div>
+</div>
+
+<script>
+(function(){
+  'use strict';
+  var KEY_NOTES='biji_notes_v1', KEY_PREF='biji_pref_v1', KEY_SEED='biji_seeded_v1';
+
+  /* first-run sample notes so the finished layouts are visible immediately */
+  var SAMPLES=[
+    {title:'慢慢来',body:'风从湖面来，带着青草的味道。\n把心里的褶皱，\n一点点熨平。',date:'2026.12.15',layout:'season',theme:'moon',kind:'literary'},
+    {title:'窗边',body:'雨下了一整天，\n我在窗边读一本旧书。\n时间慢得像停在纸上。',date:'2026.12.16',layout:'ruled',theme:'oat',kind:'casual'}
+  ];
+
+  /* ---------- state ---------- */
+  var notes=[], pref={theme:'moon',layout:'season'}, cur=0, animating=false, editingId=null;
+  var edLayoutSel='season', edThemeSel='moon', edKindSel='literary';
+
+  /* ---------- utils ---------- */
+  function $(id){return document.getElementById(id);}
+  function esc(s){return String(s==null?'':s).replace(/[&<>"']/g,function(m){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m];});}
+  function pad(n){return n<10?'0'+n:''+n;}
+  function dateOf(ts){var d=new Date(ts);return d.getFullYear()+'.'+pad(d.getMonth()+1)+'.'+pad(d.getDate());}
+  function seasonOf(dateStr){
+    var m=parseInt(dateStr.split('.')[1],10);
+    if(m>=3&&m<=5)return '春'; if(m>=6&&m<=8)return '夏'; if(m>=9&&m<=11)return '秋'; return '冬';
+  }
+  function todayStr(){var d=new Date();return d.getFullYear()+'-'+pad(d.getMonth()+1)+'-'+pad(d.getDate());}
+  function toDots(iso){if(!iso)return dateOf(Date.now());var p=iso.split('-');return p[0]+'.'+p[1]+'.'+p[2];}
+  function toast(msg){var t=$('toast');t.textContent=msg;t.classList.add('show');clearTimeout(toast._t);toast._t=setTimeout(function(){t.classList.remove('show');},1800);}
+
+  /* ---------- persistence ---------- */
+  function load(){
+    try{notes=JSON.parse(localStorage.getItem(KEY_NOTES)||'[]');}catch(e){notes=[];}
+    try{var p=JSON.parse(localStorage.getItem(KEY_PREF)||'null');if(p){pref.theme=p.theme||'moon';pref.layout=p.layout||'season';}}catch(e){}
+    if(!Array.isArray(notes))notes=[];
+    var seeded=false;
+    try{seeded=localStorage.getItem(KEY_SEED)==='1';}catch(e){}
+    if(!seeded&&notes.length===0){
+      var base=Date.now();
+      notes=SAMPLES.map(function(s,i){
+        return {id:base+i,title:s.title,body:s.body,date:s.date,theme:s.theme,layout:s.layout,kind:s.kind||'literary',createdAt:base+i,sample:true};
+      });
+      try{localStorage.setItem(KEY_SEED,'1');}catch(e){}
+      persist();
+    }
+    sortNotes();
+    applyTheme(pref.theme);
+  }
+  function persist(){
+    try{
+      localStorage.setItem(KEY_NOTES,JSON.stringify(notes));
+      localStorage.setItem(KEY_PREF,JSON.stringify(pref));
+    }catch(e){toast('本地存储不可用');}
+  }
+  function sortNotes(){notes.sort(function(a,b){if(a.date!==b.date)return a.date<b.date?-1:1;return (a.createdAt||0)-(b.createdAt||0);});}
+  function applyTheme(t){$('app').className='app t-'+t;}
+
+  /* ---------- page rendering ---------- */
+  function headHTML(note,layout,kind){
+    if(!note)return '';
+    var casual=kind==='casual';
+    var tag=casual?'<span class="kindtag">随手记</span> ':'';
+    if(layout==='ruled'){
+      var seal=casual?'':' <span class="seal">記</span>';
+      return '<div class="p-head"><span class="date">'+tag+esc(note.date)+seal+'</span></div>';
+    }
+    return '<div class="p-head"><span class="date">'+tag+esc(note.date)+'</span></div>';
+  }
+  function signHTML(dateStr,idx,kind){
+    var folio=idx==null?'新 的 一 页':('— '+pad(idx+1)+' / '+pad(notes.length)+' —');
+    var c=kind==='casual'?' kind-casual':'';
+    return '<div class="sign'+c+'"><div class="date">'+esc(dateStr)+'</div><div class="folio"><b>'+folio+'</b></div></div>';
+  }
+  function pageHTML(note,idx){
+    if(!note){
+      var today=dateOf(Date.now());
+      return '<div class="seasonchar">'+esc(seasonOf(today))+'</div>'+
+        '<div class="thread"><i></i><i></i><i></i><i></i><i></i></div>'+
+        '<div class="content"><div class="bchar">寫</div><div class="btitle">写下此刻</div><div class="bhint">轻触此页 · 开始新的一篇</div></div>'+
+        '<div class="p-foot"><span></span>'+signHTML(today,null)+'</div>';
+    }
+    var layout=note.layout||'season';
+    var kind=note.kind||'literary';
+    var casual=kind==='casual';
+    var cls=layout==='ruled'?'layout-ruled':'layout-season';
+    var deco='';
+    if(layout==='ruled'){
+      deco='<div class="redline"></div>';
+    }else if(!casual){
+      deco='<div class="seasonchar">'+esc(seasonOf(note.date))+'</div>';
+    }
+    var dogear=layout==='ruled'?'<div class="dogear"></div>':'';
+    var titleSeal=(layout==='season'&&!casual)?'<span class="seal" style="vertical-align:middle;margin-left:8px">記</span>':'';
+    return deco+
+      '<div class="thread"><i></i><i></i><i></i><i></i><i></i></div>'+
+      headHTML(note,layout,kind)+
+      '<div class="content '+cls+(casual?' kind-casual':'')+'"><h2>'+esc(note.title)+titleSeal+'</h2><div class="body">'+esc(note.body||'')+'</div></div>'+
+      dogear+
+      '<div class="p-foot"><button class="editlink" data-edit="1">编辑这一页 ›</button>'+
+      signHTML(note.date,idx,kind)+'</div>';
+  }
+  function isBlank(i){return i>=notes.length;}
+  function syncViewChips(){
+    var layout=isBlank(cur)?pref.layout:(notes[cur].layout||pref.layout);
+    var kind=isBlank(cur)?'literary':(notes[cur].kind||'literary');
+    Array.prototype.forEach.call(document.querySelectorAll('[data-viewlayout]'),function(b){
+      b.classList.toggle('on',b.getAttribute('data-viewlayout')===layout);
+      b.disabled=isBlank(cur);
+    });
+    Array.prototype.forEach.call(document.querySelectorAll('[data-kind]'),function(b){
+      b.classList.toggle('on',b.getAttribute('data-kind')===kind);
+      b.disabled=isBlank(cur);
+    });
+  }
+  function setupPages(){
+    var front=$('flipFront'), below=$('basePage');
+    $('flipper').style.display='';
+    $('flipper').style.transform='';
+    front.className='flip-face page flip-front'+(isBlank(cur)?' blank':'');
+    front.innerHTML=pageHTML(isBlank(cur)?null:notes[cur],cur);
+    $('flipBack').innerHTML='';
+    $('strips').className='strips';
+    $('strips').innerHTML='';
+    $('strips').style.transform='';
+    below.className='page base-page'+(isBlank(cur+1)?' blank':'');
+    below.innerHTML=pageHTML(isBlank(cur+1)?null:notes[cur+1],cur+1);
+    $('flipShadow').style.opacity='';$('flipShadow').style.transform='';
+    updateLabel();
+    syncViewChips();
+  }
+  function updateLabel(){
+    if(isBlank(cur)){$('pageLabel').textContent='崭新的一页';}
+    else{$('pageLabel').textContent=pad(cur+1)+' / '+pad(notes.length);}
+    $('prevBtn').disabled=(cur<=0);
+    $('nextBtn').disabled=(cur>=notes.length);
+  }
+
+  /* ---------- flip: GPU 3D page turn ----------
+     The whole sheet rotates about the spine (a near-vertical axis at the left edge).
+     Because the axis is tilted slightly toward the bottom, the bottom-right corner is
+     farthest from it and leads the turn — tracing a smooth arc purely from perspective.
+     Only transform/opacity are animated per frame, so the browser composites on GPU:
+     no per-frame polygon math, no hard crease, no mid-turn stutter. */
+  function easeInOut(p){return (1-Math.cos(Math.PI*p))/2;}
+  /* Split the turning sheet into thin vertical strips. Every strip holds a full copy
+     of the page and shows only its own slice. Per frame each strip is shifted and
+     rotated onto a gentle cylinder, so the strips together form one flexible arc —
+     the edges curve instead of staying a rigid straight line. */
+  function buildStrips(html,W){
+    var N=14, sw=W/N, out='';
+    for(var i=0;i<N;i++){
+      var left=(-i*sw).toFixed(2), pos=(i*sw).toFixed(2), width=sw.toFixed(2);
+      out+='<div class="strip-pos" style="left:'+pos+'px;width:'+width+'px">'+
+             '<div class="strip-face front"><div class="inner" style="left:'+left+'px;width:'+W+'px">'+html+'</div></div>'+
+             '<div class="strip-face back"><div class="inner" style="left:'+left+'px;width:'+W+'px">'+html+'</div></div>'+
+           '</div>';
+    }
+    $('strips').innerHTML=out;
+    return {N:N,sw:sw,W:W};
+  }
+  function flip(dir){
+    if(animating)return;
+    var target=cur+dir;
+    if(dir>0&&target>notes.length)return;
+    if(dir<0&&target<0)return;
+    animating=true;
+    var below=$('basePage'), flipper=$('flipper'), stripsEl=$('strips'), shadow=$('flipShadow');
+    var W=$('book').clientWidth||360;
+
+    // spine stays on the LEFT in both directions:
+    // next: current sheet turns away to the left; prev: previous sheet swings in from the left.
+    var flyNoteIdx   = dir>0 ? cur    : target;
+    var underNoteIdx = dir>0 ? target : cur;
+    below.className='page base-page'+(isBlank(underNoteIdx)?' blank':'');
+    below.innerHTML=pageHTML(isBlank(underNoteIdx)?null:notes[underNoteIdx],underNoteIdx);
+
+    var flyHTML=pageHTML(isBlank(flyNoteIdx)?null:notes[flyNoteIdx],flyNoteIdx);
+    var geo=buildStrips(flyHTML,W);
+    flipper.style.display='none';
+    stripsEl.className='strips on';
+    var posEls=stripsEl.children;
+
+    var ax=-0.12, DUR=860, t0=null, doneFlag=false;
+    // A gentle cylindrical bow that peaks in the middle of the turn and flattens at
+    // both ends. Total arc = W / radius; each strip is rotated onto the arc so the
+    // page's top/bottom edges become soft curves instead of rigid straight lines.
+    var BOW=0.62;                       // radians of total curvature at peak
+    function finish(){
+      if(doneFlag)return;doneFlag=true;
+      clearTimeout(fallback);
+      shadow.style.opacity='';shadow.style.transform='';
+      stripsEl.className='strips';stripsEl.innerHTML='';stripsEl.style.transform='';
+      cur=target;animating=false;setupPages();
+    }
+    function step(ts){
+      if(doneFlag)return;
+      if(t0===null)t0=ts;
+      var p=Math.min(1,(ts-t0)/DUR), e=easeInOut(p), s=Math.sin(Math.PI*p);
+      // next: sheet turns away 0 -> -180. prev: sheet swings in -180 -> 0.
+      var ang = dir>0 ? -180*e : -180*(1-e);
+      stripsEl.style.transform='rotate3d('+ax+',1,0,'+ang.toFixed(2)+'deg)';
+
+      // bow: arc length 0..W maps to angle 0..bend on a cylinder of radius R=W/bend.
+      var bend=BOW*s, R=bend>0.001?W/bend:0;
+      for(var i=0;i<geo.N;i++){
+        var x=i*geo.sw;                       // flat x of this strip's left edge
+        var th=R?x/R:0;                       // angle along the arc
+        var dx=R?(R*Math.sin(th)-x):0;        // x correction onto the arc
+        var dz=R?R*(1-Math.cos(th)):0;        // depth (toward viewer) onto the arc
+        posEls[i].style.transform='translate3d('+dx.toFixed(2)+'px,0,'+dz.toFixed(2)+'px) rotateY('+(-th).toFixed(4)+'rad)';
+      }
+      shadow.style.opacity=(s*0.24).toFixed(3);
+      shadow.style.transform='translateX('+(-18*e).toFixed(1)+'px)';
+      if(p<1)requestAnimationFrame(step);else finish();
+    }
+    requestAnimationFrame(step);
+    var fallback=setTimeout(finish,DUR+220);
+  }
+
+  /* ---------- editor ---------- */
+  function openEditor(id){
+    editingId=id||null;
+    var note=id?notes.filter(function(n){return n.id===id;})[0]:null;
+    $('edTitle').value=note?note.title:'';
+    $('edText').value=note?note.body:'';
+    var iso=note&&note.date?note.date.replace(/\./g,'-'):todayStr();
+    $('edDate').value=iso;
+    edLayoutSel=note?(note.layout||'season'):pref.layout;
+    edThemeSel=note?(note.theme||pref.theme):pref.theme;
+    edKindSel=note?(note.kind||'literary'):'literary';
+    syncChips();
+    $('edDelRow').style.display=note?'flex':'none';
+    $('editor').classList.add('show');
+    setTimeout(function(){$('edTitle').focus();},60);
+  }
+  function syncChips(){
+    Array.prototype.forEach.call($('edKind').children,function(c){c.classList.toggle('on',c.getAttribute('data-kindopt')===edKindSel);});
+    Array.prototype.forEach.call($('edLayout').children,function(c){c.classList.toggle('on',c.getAttribute('data-layout')===edLayoutSel);});
+    Array.prototype.forEach.call($('edTheme').children,function(c){c.classList.toggle('on',c.getAttribute('data-theme')===edThemeSel);});
+  }
+  function closeEditor(){$('editor').classList.remove('show');}
+  function saveEditor(){
+    var title=$('edTitle').value.trim()||'无题';
+    var body=$('edText').value;
+    var date=toDots($('edDate').value);
+    var theme=edThemeSel, layout=edLayoutSel, kind=edKindSel;
+    pref.theme=theme;pref.layout=layout;applyTheme(theme);
+    var targetId=editingId;
+    if(targetId){
+      var n=notes.filter(function(x){return x.id===targetId;})[0];
+      if(n){n.title=title;n.body=body;n.date=date;n.theme=theme;n.layout=layout;n.kind=kind;}
+    }else{
+      targetId=Date.now()+Math.floor(Math.random()*1000);
+      notes.push({id:targetId,title:title,body:body,date:date,theme:theme,layout:layout,kind:kind,createdAt:targetId});
+    }
+    sortNotes();persist();
+    closeEditor();
+    cur=notes.map(function(n){return n.id;}).indexOf(targetId);
+    if(cur<0)cur=0;
+    setupPages();
+    toast('已保存');
+  }
+  function deleteCurrent(){
+    if(isBlank(cur))return;
+    var n=notes[cur];
+    if(!confirm('删除《'+n.title+'》？此操作不可撤销。'))return;
+    notes.splice(cur,1);if(cur>=notes.length)cur=Math.max(0,notes.length-1);
+    persist();closeEditor();setupPages();toast('已删除');
+  }
+
+  /* ---------- search ---------- */
+  function openSearch(){$('searchView').classList.add('show');$('menu').classList.remove('show');setTimeout(function(){$('sInput').focus();},60);}
+  function closeSearch(){$('searchView').classList.remove('show');}
+  function hl(text,kw){
+    var t=esc(text);
+    if(!kw)return t;
+    var k=esc(kw);
+    try{
+      var re=new RegExp(k.replace(/[.*+?^${}()|[\]\\]/g,'\\$&'),'gi');
+      return t.replace(re,function(m){return '<mark>'+m+'</mark>';});
+    }catch(e){return t;}
+  }
+  function runSearch(){
+    var kw=$('sInput').value.trim();
+    var list=$('sList');
+    if(!kw){$('sMeta').textContent='';list.innerHTML='<div class="s-empty">输入关键字，搜索所有随笔的标题和正文</div>';return;}
+    var res=notes.filter(function(n){
+      return (n.title&&n.title.indexOf(kw)>=0)||(n.body&&n.body.indexOf(kw)>=0);
+    });
+    $('sMeta').textContent='找到 '+res.length+' 篇';
+    if(!res.length){list.innerHTML='<div class="s-empty">没有找到相关内容</div>';return;}
+    list.innerHTML=res.map(function(n){
+      var idx=notes.map(function(x){return x.id;}).indexOf(n.id);
+      return '<div class="s-item" data-idx="'+idx+'">'+
+        '<div class="st">'+hl(n.title,kw)+'</div>'+
+        '<div class="sd">'+esc(n.date)+' · 第 '+(idx+1)+' 页</div>'+
+        '<div class="sc">'+hl((n.body||'').slice(0,120),kw)+'</div></div>';
+    }).join('');
+  }
+
+  /* ---------- menu / backup ---------- */
+  function toggleMenu(){$('menu').classList.toggle('show');}
+  function exportData(){
+    var data={app:'随笔',version:1,exportedAt:new Date().toISOString(),notes:notes,pref:pref};
+    var blob=new Blob([JSON.stringify(data,null,2)],{type:'application/json'});
+    var a=document.createElement('a');a.href=URL.createObjectURL(blob);
+    a.download='随笔备份-'+todayStr()+'.json';a.click();
+    setTimeout(function(){URL.revokeObjectURL(a.href);},1000);
+    $('menu').classList.remove('show');toast('已导出备份');
+  }
+  function importData(file){
+    var reader=new FileReader();
+    reader.onload=function(){
+      try{
+        var d=JSON.parse(reader.result);
+        if(!d||!Array.isArray(d.notes))throw 0;
+        notes=d.notes.filter(function(n){return n&&n.title!==undefined;});
+        notes.forEach(function(n){if(!n.id)n.id=Date.now()+Math.random();if(!n.date)n.date=dateOf(n.createdAt||Date.now());if(!n.kind)n.kind='literary';if(!n.layout)n.layout='season';});
+        if(d.pref){pref.theme=d.pref.theme||'moon';pref.layout=d.pref.layout||'season';}
+        sortNotes();persist();applyTheme(pref.theme);cur=0;setupPages();
+        toast('已导入 '+notes.length+' 篇');
+      }catch(e){toast('文件格式不对');}
+    };
+    reader.readAsText(file);
+  }
+
+  /* ---------- events ---------- */
+  $('prevBtn').addEventListener('click',function(){flip(-1);});
+  $('nextBtn').addEventListener('click',function(){flip(1);});
+  $('layoutBar').addEventListener('click',function(e){
+    if(isBlank(cur))return;
+    var k=e.target.closest('[data-kind]');
+    if(k&&!k.disabled){
+      var kind=k.getAttribute('data-kind');
+      if((notes[cur].kind||'literary')===kind)return;
+      notes[cur].kind=kind;
+      persist();setupPages();
+      toast(kind==='casual'?'已换成 · 随手记':'已换成 · 文学随笔');
+      return;
+    }
+    var c=e.target.closest('[data-viewlayout]');
+    if(c&&!c.disabled){
+      var layout=c.getAttribute('data-viewlayout');
+      if((notes[cur].layout||'season')===layout)return;
+      notes[cur].layout=layout;
+      pref.layout=layout;
+      persist();setupPages();
+      toast(layout==='ruled'?'已换成 · 横线稿纸':'已换成 · 季节水印');
+    }
+  });
+  $('writeBtn').addEventListener('click',function(){if(isBlank(cur))openEditor(null);else{cur=notes.length;setupPages();openEditor(null);}});
+  $('searchBtn').addEventListener('click',openSearch);
+  $('sClose').addEventListener('click',closeSearch);
+  $('sInput').addEventListener('input',runSearch);
+  $('sList').addEventListener('click',function(e){
+    var it=e.target.closest('[data-idx]');if(!it)return;
+    var idx=parseInt(it.getAttribute('data-idx'),10);
+    closeSearch();cur=idx;setupPages();
+  });
+  $('book').addEventListener('click',function(e){
+    if(animating)return;
+    if(e.target.closest('[data-edit]')){openEditor(notes[cur].id);return;}
+    if(isBlank(cur))openEditor(null);
+  });
+
+  /* swipe to flip on touch devices */
+  (function(){
+    var book=$('book'), sx=0, sy=0, moved=false;
+    book.addEventListener('touchstart',function(e){
+      if(e.touches.length!==1)return;
+      sx=e.touches[0].clientX; sy=e.touches[0].clientY; moved=false;
+    },{passive:true});
+    book.addEventListener('touchmove',function(e){
+      if(e.touches.length!==1)return;
+      if(Math.abs(e.touches[0].clientX-sx)>12||Math.abs(e.touches[0].clientY-sy)>12)moved=true;
+    },{passive:true});
+    book.addEventListener('touchend',function(e){
+      if(moved||animating)return;
+      var t=e.changedTouches[0], dx=t.clientX-sx, dy=t.clientY-sy;
+      if(Math.abs(dx)>55&&Math.abs(dx)>Math.abs(dy)*1.5){flip(dx<0?1:-1);}
+    },{passive:true});
+  })();
+
+  $('edCancel').addEventListener('click',closeEditor);
+  $('edSave').addEventListener('click',saveEditor);
+  $('edDel').addEventListener('click',deleteCurrent);
+  $('edKind').addEventListener('click',function(e){var c=e.target.closest('[data-kindopt]');if(c){edKindSel=c.getAttribute('data-kindopt');syncChips();}});
+  $('edLayout').addEventListener('click',function(e){var c=e.target.closest('[data-layout]');if(c){edLayoutSel=c.getAttribute('data-layout');syncChips();}});
+  $('edTheme').addEventListener('click',function(e){var c=e.target.closest('[data-theme]');if(c){edThemeSel=c.getAttribute('data-theme');syncChips();}});
+
+  $('menuBtn').addEventListener('click',function(e){e.stopPropagation();syncMenuTheme();toggleMenu();});
+  function syncMenuTheme(){Array.prototype.forEach.call(document.querySelectorAll('[data-menutheme]'),function(b){b.classList.toggle('on',b.getAttribute('data-menutheme')===pref.theme);});}
+  Array.prototype.forEach.call(document.querySelectorAll('[data-menutheme]'),function(b){
+    b.addEventListener('click',function(){pref.theme=b.getAttribute('data-menutheme');applyTheme(pref.theme);persist();syncMenuTheme();$('menu').classList.remove('show');toast('已切换纸色');});
+  });
+  document.addEventListener('click',function(e){if(!e.target.closest('#menu')&&!e.target.closest('#menuBtn'))$('menu').classList.remove('show');});
+  $('mExport').addEventListener('click',exportData);
+  $('mImport').addEventListener('click',function(){$('importFile').click();});
+  $('importFile').addEventListener('change',function(e){if(e.target.files[0])importData(e.target.files[0]);});
+  $('mClear').addEventListener('click',function(){
+    if(!confirm('清空所有随笔？建议先导出备份。此操作不可撤销。'))return;
+    notes=[];cur=0;persist();setupPages();$('menu').classList.remove('show');toast('已清空');
+  });
+
+  /* keyboard nav for desktop */
+  document.addEventListener('keydown',function(e){
+    if($('editor').classList.contains('show')||$('searchView').classList.contains('show'))return;
+    if(e.key==='ArrowRight')flip(1);
+    if(e.key==='ArrowLeft')flip(-1);
+  });
+
+  /* ---------- init ---------- */
+  load();
+  setupPages();
+  runSearch();
+
+  /* register service worker for offline use (only over http/https) */
+  if('serviceWorker' in navigator && /^https?:$/.test(location.protocol)){
+    navigator.serviceWorker.register('sw.js').catch(function(){});
+  }
+})();
+</script>
+</body>
+</html>
