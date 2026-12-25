@@ -1,5 +1,5 @@
 /* 随笔 — service worker for offline use */
-var CACHE = 'biji-book-v1';
+var CACHE = 'biji-book-v3';
 /* paths are relative to the SW scope (= /MY-BOOK/ on GitHub Pages) */
 var ASSETS = [
   './',
